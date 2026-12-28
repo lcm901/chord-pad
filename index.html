@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<title>和弦按鍵板</title>
+<meta name="claude:search" content="和弦按鍵板：按畫面上的按鍵即時彈出和弦。可以自選和弦按鍵、樂器、長按效果和放手收尾，支援多鍵同時按。也可叫 chord pad、chord 機。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--ink:#22201c;--mute:#6f6a60;--line:#ddd7cb;--acc:#c2532b}
+@media (prefers-color-scheme:dark){:root{--bg:#161513;--card:#23211e;--ink:#f1ede4;--mute:#a29c90;--line:#3a3731;--acc:#e8774b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:900px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+button,select,input{font:inherit;color:inherit}
+button,select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+h1{font-size:20px;margin:0}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.set label{display:block;font-size:13px;color:var(--mute)}
+.set select,.set input{width:100%;margin-top:3px}
+.set input{accent-color:var(--acc);height:38px}
+</style>
+<header><h1>和弦按鍵板</h1><button id="editBtn">編輯和弦</button></header>
+<div class="set">
+<label>樂器<select id="inst"></select></label>
+<label>長按效果<select id="hold"></select></label>
+<label>放手收尾<select id="fin"></select></label>
+<label>八度<select id="oct"><option value="-12">低</option><option value="0" selected>中</option><option value="12">高</option></select></label>
+<label>速度（琶音／節奏）<input id="bpm" type="range" min="50" max="180" value="96"></label>
+<label>音量<input id="vol" type="range" min="0" max="100" value="75"></label>
+</div>
+
+<style>
+#editor{display:none;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+#editor.on{display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#editor p{margin:0 0 8px;font-size:14px;color:var(--mute)}
+#add{background:var(--acc);border-color:var(--acc);color:#fff}
+</style>
+<section id="editor">
+<p>揀好和弦再按「加入」。按下面和弦鍵上的 ✕ 移除，◀ 向前移。</p>
+<div class="row">
+<select id="root" aria-label="根音"></select>
+<select id="qual" aria-label="和弦種類"></select>
+<select id="bass" aria-label="低音"></select>
+<button id="add">加入</button>
+</div>
+<div class="row" style="margin-top:10px">
+<select id="preset" aria-label="現成組合"><option value="">套用現成組合…</option></select>
+<button id="clear">清空</button>
+</div>
+</section>
+
+<style>
+#pads{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.pad{position:relative;height:104px;border-radius:16px;background:var(--card);border:2px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:26px;font-weight:600;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;transition:transform .06s}
+.pad small{font-size:12px;font-weight:400;color:var(--mute)}
+.pad.down{background:var(--acc);border-color:var(--acc);color:#fff;transform:scale(.96)}
+.pad.down small{color:#fff}
+.editing .pad{touch-action:auto}
+.tool{position:absolute;top:2px;font-size:14px;padding:4px 8px;border:0;background:transparent;color:var(--mute)}
+.tool.del{right:2px}.tool.mv{left:2px}
+.hint{font-size:13px;color:var(--mute);margin-top:14px}
+</style>
+<div id="pads"></div>
+<p class="hint">可以幾隻手指同時按。電腦可用鍵盤 1–0、Q–P。iPhone／iPad 冇聲的話，請檢查靜音模式同音量。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const NOTES=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+const QUAL={'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'maj7':[0,4,7,11],'m7':[0,3,7,10],'sus2':[0,2,7],'sus4':[0,5,7],'7sus4':[0,5,7,10],'add9':[0,4,7,14],'6':[0,4,7,9],'m6':[0,3,7,9],'9':[0,4,7,10,14],'maj9':[0,4,7,11,14],'m9':[0,3,7,10,14],'dim':[0,3,6],'dim7':[0,3,6,9],'m7♭5':[0,3,6,10],'aug':[0,4,8],'5':[0,7,12]};
+const QNAME={'':'大三和弦','m':'小三和弦'};
+const INST={piano:'鋼琴',epiano:'電子琴（Rhodes 味）',guitar:'木結他',organ:'風琴',strings:'弦樂',pad:'合成器鋪底',box:'音樂盒',celesta:'鋼片琴',chip:'8-bit 遊戲機'};
+const HOLD={sustain:'延續',arpUp:'上行琶音',arpUD:'上下琶音',strum:'掃弦節奏',pulse:'和弦反覆',trem:'震音（音量抖）',vib:'顫音（音高抖）',swell:'漸強'};
+const FIN={natural:'自然收音',cut:'即刻收',long:'長餘韻',up:'上行琶音收尾',down:'下行琶音收尾',strum:'最後掃一下',ding:'高音「叮」',fall:'滑音下墜'};
+const PRESETS={'C 大調常用':['C','Dm','Em','F','G','Am','G7','Cmaj7'],'G 大調常用':['G','Am','Bm','C','D','Em','D7','Cadd9'],'流行進行 1-5-6-4':['C','G/B','Am','F'],'卡農進行':['C','G/B','Am','Em/G','F','C/E','Dm7','G7'],'爵士味':['Cmaj7','Am7','Dm7','G9','Fmaj7','Em7','A7','Bm7♭5'],'憂鬱小調':['Am','Dm','E7','F','G','C','Bm7♭5','Asus4']};
+
+function parse(name){
+  const m=name.match(/^([A-G][♯♭]?)([^\/]*)(?:\/([A-G][♯♭]?))?$/);
+  if(!m||!(m[2] in QUAL))return null;
+  const r=NOTES.indexOf(m[1]),b=m[3]?NOTES.indexOf(m[3]):r;
+  return r<0||b<0?null:{r,q:m[2],b};
+}
+function notesOf(name){
+  const c=parse(name),o=+$('oct').value;
+  let root=48+c.r; if(root<53)root+=12;
+  return [36+c.b+(c.b<4?12:0)+o,...QUAL[c.q].map(i=>root+i+o)];
+}
+const freq=n=>440*Math.pow(2,(n-69)/12);
+
+let ac,master;
+function audio(){
+  if(!ac){
+    try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    const comp=ac.createDynamicsCompressor();comp.connect(ac.destination);
+    master=ac.createGain();master.connect(comp);setVol();
+  }
+  if(ac.state!=='running')ac.resume();
+  return ac;
+}
+function setVol(){if(master)master.gain.value=$('vol').value/100}
+
+const pluckCache={};
+function pluck(n){
+  if(pluckCache[n])return pluckCache[n];
+  const sr=ac.sampleRate,len=sr*4,buf=ac.createBuffer(1,len,sr),d=buf.getChannelData(0);
+  const p=Math.round(sr/freq(n)),ring=new Float32Array(p);
+  for(let i=0;i<p;i++)ring[i]=Math.random()*2-1;
+  const decay=Math.pow(0.001,p/(sr*3.5));
+  for(let i=0,k=0;i<len;i++){
+    const nx=(k+1)%p,v=ring[k];d[i]=v;
+    ring[k]=(v+ring[nx])*0.5*decay;k=nx;
+  }
+  return pluckCache[n]=buf;
+}
+
+/* wave harmonics, attack, decay time, sustain level */
+const VOICE={
+  piano:{h:[1,.45,.25,.12,.07,.04],a:.005,d:1.6,s:.08},
+  epiano:{h:[1,.08,.02,.25],a:.008,d:1.2,s:.25},
+  organ:{h:[1,.8,.5,.4,0,.3,0,.25],a:.02,d:.1,s:.8},
+  strings:{type:'sawtooth',a:.25,d:.5,s:.55,lp:2200,detune:9},
+  pad:{type:'sawtooth',a:.6,d:1,s:.6,lp:1100,detune:14},
+  box:{h:[1,0,0,.35,0,0,0,0,0,.08],a:.002,d:1.4,s:.001,up:12},
+  celesta:{h:[1,.18,0,.16,0,.05],a:.004,d:2.4,s:.001,up:12,gain:1.3},
+  chip:{type:'square',a:.002,d:.1,s:.5,gain:.5}
+};
+const waves={};
+/* returns {stop(time, releaseSec), osc} */
+function tone(n,t,vel,inst,out){
+  const g=ac.createGain();g.connect(out);
+  const srcs=[];
+  if(inst==='guitar'){
+    const s=ac.createBufferSource();s.buffer=pluck(n);s.connect(g);
+    g.gain.setValueAtTime(vel*1.3,t);s.start(t);srcs.push(s);
+  }else{
+    const v=VOICE[inst],peak=vel*(v.gain||1);
+    let dest=g;
+    if(v.lp){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=v.lp;f.connect(g);dest=f}
+    for(const dt of v.detune?[-v.detune,v.detune]:[0]){
+      const o=ac.createOscillator();
+      if(v.type)o.type=v.type;
+      else{
+        if(!waves[inst])waves[inst]=ac.createPeriodicWave(new Float32Array(v.h.length+1),Float32Array.from([0,...v.h]));
+        o.setPeriodicWave(waves[inst]);
+      }
+      o.frequency.value=freq(n+(v.up||0));o.detune.value=dt;o.connect(dest);o.start(t);srcs.push(o);
+    }
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(peak,t+v.a);
+    g.gain.setTargetAtTime(peak*v.s,t+v.a,v.d/3);
+  }
+  let done=false;
+  return {srcs,stop(at,rel){
+    if(done)return;done=true;
+    if(g.gain.cancelAndHoldAtTime)g.gain.cancelAndHoldAtTime(at);
+    else{const cur=g.gain.value;g.gain.cancelScheduledValues(at);g.gain.setValueAtTime(cur,at)}
+    g.gain.setTargetAtTime(0,at,rel/4);
+    srcs.forEach(s=>s.stop(at+rel*1.6+.05));
+  }};
+}
+
+function play(name){
+  audio();
+  const inst=$('inst').value,mode=$('hold').value,notes=notesOf(name),t=ac.currentTime+.01;
+  const bus=ac.createGain();bus.connect(master);
+  const vel=.11;
+  let voices=notes.map((n,i)=>tone(n,t+(inst==='guitar'?i*.022:0),vel,inst,bus));
+  const extra=[];let timer=null,step=0;
+  const beat=()=>60/+$('bpm').value;
+
+  function lfo(rate,depth,param){
+    const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=rate;
+    g.gain.setValueAtTime(0,t);g.gain.setValueAtTime(0,t+.25);g.gain.linearRampToValueAtTime(depth,t+.6);
+    o.connect(g);g.connect(param);o.start(t);extra.push(o);
+  }
+  if(mode==='trem')lfo(6,.45,bus.gain);
+  if(mode==='vib')voices.forEach(v=>v.srcs.forEach(s=>s.detune&&lfo(5.5,28,s.detune)));
+  if(mode==='swell'){bus.gain.setValueAtTime(1,t);bus.gain.setValueAtTime(1,t+.3);bus.gain.linearRampToValueAtTime(2.2,t+3)}
+
+  /* repeating modes start after a short hold, so a tap is just one chord */
+  const short=()=>ac.currentTime+.005;
+  function retire(){voices.forEach(v=>v.stop(short(),.25));voices=[]}
+  function tick(){
+    let wait;
+    if(mode==='arpUp'||mode==='arpUD'){
+      const up=notes.concat(notes[1]+12);
+      const seq=mode==='arpUp'?up:up.concat(up.slice(1,-1).reverse());
+      voices.push(tone(seq[step%seq.length],short(),.18,inst,bus));
+      if(voices.length>3)voices.shift().stop(short(),.3);
+      wait=beat()/2;
+    }else if(mode==='strum'){
+      const pat=[[1,'D'],[1,'D'],[.5,'U'],[1,'U'],[.5,'D']];
+      const [len,dir]=pat[step%pat.length];
+      retire();
+      const ns=dir==='D'?notes:notes.slice(1).reverse();
+      voices=ns.map((n,i)=>tone(n,short()+i*.018,dir==='D'?vel:vel*.7,inst,bus));
+      wait=beat()*len;
+    }else{
+      retire();
+      voices=notes.map(n=>tone(n,short(),vel,inst,bus));
+      wait=beat();
+    }
+    step++;timer=setTimeout(tick,wait*1000);
+  }
+  if(['arpUp','arpUD','strum','pulse'].includes(mode))
+    timer=setTimeout(()=>{retire();tick()},Math.max(280,beat()*1000*(mode==='pulse'||mode==='strum'?1:.5)));
+
+  return function release(){
+    clearTimeout(timer);
+    const f=$('fin').value,now=ac.currentTime+.01;
+    const rel={natural:.6,cut:.05,long:3.5,up:1.2,down:1.2,strum:.15,ding:.8,fall:.7}[f];
+    if(f==='fall')voices.forEach(v=>v.srcs.forEach(s=>{
+      const p=s.detune||s.playbackRate;if(!p)return;
+      p.setValueAtTime(p.value,now);
+      p.linearRampToValueAtTime(s.detune?p.value-1200:.5,now+.6);
+    }));
+    voices.forEach(v=>v.stop(now,rel));
+    const tail=(n,at,v,len)=>tone(n,at,v,inst,master).stop(at+len,.8);
+    if(f==='up'||f==='down'){
+      let ns=notes.slice(1).concat(notes[1]+12);
+      if(f==='down')ns=ns.reverse();
+      ns.forEach((n,i)=>tail(n,now+i*.085,.13,.5));
+    }
+    if(f==='strum')notes.forEach((n,i)=>tail(n,now+.09+i*.02,.14,.9));
+    if(f==='ding')tone(notes[1]+24,now+.03,.12,'box',master).stop(now+1.2,.6);
+    extra.forEach(o=>o.stop(now+rel*1.6+.1));
+  };
+}
+
+/* triangle: unpitched, inharmonic partials */
+function ting(at,vel,len){
+  const g=ac.createGain();g.connect(master);
+  g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(vel,at+.002);g.gain.setTargetAtTime(0,at+.002,len/4);
+  [[1180,.25],[2945,.5],[4310,1],[5590,.7],[7120,.45],[9460,.25]].forEach(([f,a])=>{
+    const o=ac.createOscillator(),og=ac.createGain();o.frequency.value=f;og.gain.value=a*.4;
+    o.connect(og);og.connect(g);o.start(at);o.stop(at+len*1.5);
+  });
+  return g;
+}
+function playTriangle(){
+  audio();
+  const hits=[ting(ac.currentTime+.01,.16,2.5)];
+  let timer=setTimeout(function roll(){
+    hits.push(ting(ac.currentTime+.005,.07,1.2));
+    if(hits.length>20)hits.shift();
+    timer=setTimeout(roll,75);
+  },300);
+  return function release(){
+    clearTimeout(timer);
+    if($('fin').value==='cut')hits.forEach(g=>{g.gain.cancelScheduledValues(ac.currentTime);g.gain.setTargetAtTime(0,ac.currentTime,.015)});
+  };
+}
+
+/* ---------- pads ---------- */
+const KEYS='1234567890qwertyuiop';
+let chords=PRESETS['C 大調常用'].slice(),editing=false;
+const TRI='三角鐵';
+const active=new Map(); /* source id -> {release, el} */
+
+function press(id,name,el){
+  if(active.has(id))return;
+  el.classList.add('down');
+  active.set(id,{release:name===TRI?playTriangle():play(name),el});
+}
+function lift(id){
+  const a=active.get(id);if(!a)return;
+  active.delete(id);a.release();
+  if(![...active.values()].some(x=>x.el===a.el))a.el.classList.remove('down');
+}
+function liftAll(){[...active.keys()].forEach(lift)}
+
+function save(){
+  try{localStorage.setItem('chordpad',JSON.stringify({chords,inst:$('inst').value,hold:$('hold').value,fin:$('fin').value,oct:$('oct').value,bpm:$('bpm').value,vol:$('vol').value}))}catch(e){}
+}
+function render(){
+  liftAll();
+  const box=$('pads');box.textContent='';box.className=editing?'editing':'';
+  [...chords,TRI].forEach((name,i)=>{
+    const tri=name===TRI;
+    const el=document.createElement('div');el.className='pad';el.setAttribute('role','button');
+    el.textContent=name;
+    const s=document.createElement('small');s.textContent=tri?'空白鍵・長按滾奏':KEYS[i]?KEYS[i].toUpperCase():'';el.appendChild(s);
+    if(editing&&!tri){
+      for(const [cls,txt,label,fn] of [['del','✕','移除',()=>chords.splice(i,1)],['mv','◀','向前移',()=>{if(i)chords.splice(i-1,0,chords.splice(i,1)[0])}]]){
+        const b=document.createElement('button');b.className='tool '+cls;b.textContent=txt;b.setAttribute('aria-label',label+' '+name);
+        b.addEventListener('pointerdown',e=>e.stopPropagation());
+        b.onclick=()=>{fn();save();render()};el.appendChild(b);
+      }
+    }
+    el.addEventListener('pointerdown',e=>{
+      e.preventDefault();
+      try{el.setPointerCapture(e.pointerId)}catch(_){}
+      press('p'+e.pointerId,name,el);
+    });
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,e=>lift('p'+e.pointerId));
+    el.addEventListener('contextmenu',e=>e.preventDefault());
+    box.appendChild(el);
+  });
+}
+
+addEventListener('keydown',e=>{
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/SELECT|INPUT/.test(e.target.tagName))return;
+  if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();press('kSpace',TRI,$('pads').lastChild);return}
+  const i=KEYS.indexOf(e.key.toLowerCase());
+  if(i>=0&&chords[i])press('k'+e.code,chords[i],$('pads').children[i]);
+});
+addEventListener('keyup',e=>lift('k'+e.code));
+addEventListener('blur',liftAll);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)liftAll()});
+/* iOS unlocks audio on touchend */
+addEventListener('touchend',()=>{if(ac&&ac.state!=='running')ac.resume()});
+
+function fill(sel,entries){for(const [v,t] of entries){const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)}}
+fill($('inst'),Object.entries(INST));fill($('hold'),Object.entries(HOLD));fill($('fin'),Object.entries(FIN));
+fill($('root'),NOTES.map(n=>[n,n]));
+fill($('qual'),Object.keys(QUAL).map(q=>[q,QNAME[q]||q]));
+fill($('bass'),[['','低音＝根音'],...NOTES.map(n=>[n,'低音 '+n])]);
+fill($('preset'),Object.keys(PRESETS).map(k=>[k,k]));
+
+try{
+  const d=JSON.parse(localStorage.getItem('chordpad'));
+  if(d){
+    chords=d.chords.filter(parse);
+    for(const k of ['inst','hold','fin','oct','bpm','vol'])if(d[k]!=null)$(k).value=d[k];
+  }
+}catch(e){}
+
+for(const k of ['inst','hold','fin','oct','bpm','vol'])$(k).addEventListener('change',()=>{save();$(k).blur()});
+$('vol').addEventListener('input',setVol);
+$('editBtn').onclick=()=>{editing=!editing;$('editor').classList.toggle('on',editing);$('editBtn').textContent=editing?'完成':'編輯和弦';render()};
+$('add').onclick=()=>{
+  const b=$('bass').value,r=$('root').value;
+  chords.push(r+$('qual').value+(b&&b!==r?'/'+b:''));save();render();
+};
+$('preset').onchange=()=>{const p=PRESETS[$('preset').value];if(p){chords=p.slice();save();render()}$('preset').value=''};
+$('clear').onclick=()=>{chords=[];save();render()};
+render();
+</script>
+</body>
+</html>
