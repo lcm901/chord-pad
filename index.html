@@ -27,6 +27,18 @@ h1{font-size:20px;margin:0}
 .set input{accent-color:var(--acc);height:38px}
 </style>
 <header><h1>和弦按鍵板</h1><button id="editBtn">編輯和弦</button></header>
+<style>
+.songs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#song{flex:1;min-width:140px;font-weight:600}
+#nameBox{display:flex;gap:8px;width:100%}
+#nameBox[hidden]{display:none}
+#name{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+</style>
+<div class="songs">
+<select id="song" aria-label="歌曲"></select>
+<button id="newSong">新增</button><button id="renSong">改名</button><button id="delSong">刪除</button>
+<form id="nameBox" hidden><input id="name" maxlength="40" placeholder="歌名" aria-label="歌名"><button>確定</button><button type="button" id="cancel">取消</button></form>
+</div>
 <div class="set">
 <label>樂器<select id="inst"></select></label>
 <label>長按效果<select id="hold"></select></label>
@@ -277,8 +289,23 @@ function lift(id){
 }
 function liftAll(){[...active.keys()].forEach(lift)}
 
+const SET=['inst','hold','fin','oct','bpm','vol'];
+let songs=[],cur=0;
 function save(){
-  try{localStorage.setItem('chordpad',JSON.stringify({chords,inst:$('inst').value,hold:$('hold').value,fin:$('fin').value,oct:$('oct').value,bpm:$('bpm').value,vol:$('vol').value}))}catch(e){}
+  const x=songs[cur];x.chords=chords.slice();
+  for(const k of SET)x[k]=$(k).value;
+  try{localStorage.setItem('chordpad2',JSON.stringify({songs,cur}))}catch(e){}
+}
+function listSongs(){
+  const sel=$('song');sel.textContent='';
+  songs.forEach((x,i)=>{const o=document.createElement('option');o.value=i;o.textContent=x.name;sel.appendChild(o)});
+  sel.value=cur;
+}
+function open_(i){
+  liftAll();cur=i;const x=songs[i];
+  chords=x.chords.filter(parse);
+  for(const k of SET)if(x[k]!=null)$(k).value=x[k];
+  setVol();listSongs();render();
 }
 function render(){
   liftAll();
@@ -325,15 +352,24 @@ fill($('qual'),Object.keys(QUAL).map(q=>[q,QNAME[q]||q]));
 fill($('bass'),[['','低音＝根音'],...NOTES.map(n=>[n,'低音 '+n])]);
 fill($('preset'),Object.keys(PRESETS).map(k=>[k,k]));
 
-try{
-  const d=JSON.parse(localStorage.getItem('chordpad'));
-  if(d){
-    chords=d.chords.filter(parse);
-    for(const k of ['inst','hold','fin','oct','bpm','vol'])if(d[k]!=null)$(k).value=d[k];
+function load(){
+  let d=null,old=null;
+  try{d=JSON.parse(localStorage.getItem('chordpad2'));old=JSON.parse(localStorage.getItem('chordpad'))}catch(e){}
+  if(d&&d.songs&&d.songs.length){
+    songs=d.songs;cur=songs[d.cur]?d.cur:0;
+    /* the previous version shared one volume across songs */
+    songs.forEach(x=>{if(x.vol==null)x.vol=d.vol!=null?d.vol:75});
+  }else{
+    /* carry over the single setup saved by the first version */
+    const x={name:'我的第一首',chords:chords.slice()};
+    for(const k of SET)x[k]=$(k).value;
+    if(old){Object.assign(x,old,{name:x.name})}
+    songs=[x];cur=0;
   }
-}catch(e){}
+  open_(cur);
+}
 
-for(const k of ['inst','hold','fin','oct','bpm','vol'])$(k).addEventListener('change',()=>{save();$(k).blur()});
+for(const k of SET)$(k).addEventListener('change',()=>{save();$(k).blur()});
 $('vol').addEventListener('input',setVol);
 $('editBtn').onclick=()=>{editing=!editing;$('editor').classList.toggle('on',editing);$('editBtn').textContent=editing?'完成':'編輯和弦';render()};
 $('add').onclick=()=>{
@@ -342,7 +378,33 @@ $('add').onclick=()=>{
 };
 $('preset').onchange=()=>{const p=PRESETS[$('preset').value];if(p){chords=p.slice();save();render()}$('preset').value=''};
 $('clear').onclick=()=>{chords=[];save();render()};
-render();
+
+let naming='new',armed=null;
+function askName(mode){
+  liftAll();naming=mode;$('nameBox').hidden=false;
+  $('name').value=mode==='new'?'':songs[cur].name;$('name').focus();
+}
+function disarm(){clearTimeout(armed);armed=null;$('delSong').textContent='刪除'}
+$('song').onchange=()=>{disarm();$('nameBox').hidden=true;open_(+$('song').value);save();$('song').blur()};
+$('newSong').onclick=()=>askName('new');
+$('renSong').onclick=()=>askName('ren');
+$('cancel').onclick=()=>{$('nameBox').hidden=true};
+$('nameBox').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('name').value.trim()||'未命名';
+  if(naming==='new'){
+    save();songs.push({...songs[cur],name,chords:chords.slice()});cur=songs.length-1;
+    if(!editing)$('editBtn').click();
+  }else songs[cur].name=name;
+  $('nameBox').hidden=true;$('name').blur();listSongs();save();
+};
+$('delSong').onclick=()=>{
+  if(!armed){$('delSong').textContent='再撳一次刪除';armed=setTimeout(disarm,3000);return}
+  disarm();songs.splice(cur,1);
+  if(!songs.length)songs=[{name:'我的第一首',chords:PRESETS['C 大調常用'].slice()}];
+  open_(Math.min(cur,songs.length-1));save();
+};
+load();
 </script>
 </body>
 </html>
