@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>和弦按鍵板</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="和弦板">
 <meta name="claude:search" content="和弦按鍵板：按畫面上的按鍵即時彈出和弦。可以自選和弦按鍵、樂器、長按效果和放手收尾，支援多鍵同時按。也可叫 chord pad、chord 機。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <style>
@@ -67,6 +70,12 @@ h1{font-size:20px;margin:0}
 <select id="preset" aria-label="現成組合"><option value="">套用現成組合…</option></select>
 <button id="clear">清空</button>
 </div>
+<div class="row" style="margin-top:10px">
+<button id="exp">匯出全部歌</button>
+<button id="imp">匯入</button>
+</div>
+<textarea id="data" rows="3" aria-label="備份文字" placeholder="匯出嘅文字會喺呢度；匯入就先貼上，再撳「匯入」" style="width:100%;margin-top:8px;font:13px monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px"></textarea>
+<p id="msg" role="status" style="margin:4px 0 0"></p>
 </section>
 
 <style>
@@ -82,6 +91,7 @@ h1{font-size:20px;margin:0}
 </style>
 <div id="pads"></div>
 <p class="hint">可以幾隻手指同時按。電腦可用鍵盤 1–0、Q–P。iPhone／iPad 冇聲的話，請檢查靜音模式同音量。</p>
+<p class="hint" id="off" role="status"></p>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -334,7 +344,7 @@ function render(){
 }
 
 addEventListener('keydown',e=>{
-  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/SELECT|INPUT/.test(e.target.tagName))return;
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/SELECT|INPUT|TEXTAREA/.test(e.target.tagName))return;
   if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();press('kSpace',TRI,$('pads').lastChild);return}
   const i=KEYS.indexOf(e.key.toLowerCase());
   if(i>=0&&chords[i])press('k'+e.code,chords[i],$('pads').children[i]);
@@ -409,7 +419,28 @@ $('delSong').onclick=()=>{
   if(!songs.length)songs=[{name:'我的第一首',chords:PRESETS['C 大調常用'].slice()}];
   open_(Math.min(cur,songs.length-1));save();
 };
+$('exp').onclick=()=>{
+  save();const box=$('data');box.value=JSON.stringify({songs});box.focus();box.setSelectionRange(0,box.value.length);
+  const manual=()=>{$('msg').textContent='請長按上面啲文字，全選再拷貝。'};
+  if(navigator.clipboard)navigator.clipboard.writeText(box.value).then(()=>{$('msg').textContent='已拷貝。'},manual);else manual();
+};
+$('imp').onclick=()=>{
+  let list=null;
+  try{list=JSON.parse($('data').value).songs.filter(x=>x&&typeof x.name==='string'&&Array.isArray(x.chords))}catch(e){}
+  if(!list||!list.length){$('msg').textContent='讀唔到。請貼上完整嘅匯出文字。';return}
+  save();const first=songs.length;songs.push(...list);open_(first);save();
+  $('data').value='';$('msg').textContent='匯入咗 '+list.length+' 首歌。';
+};
 load();
+
+if('serviceWorker' in navigator&&window.caches){
+  navigator.serviceWorker.register('sw.js').then(()=>{
+    $('off').textContent='離線功能：準備緊…';
+    return navigator.serviceWorker.ready;
+  }).then(()=>caches.match(new URL('./',location.href).href)).then(hit=>{
+    if(hit)$('off').textContent='✓ 已可離線使用';
+  }).catch(()=>{$('off').textContent=''});
+}
 </script>
 </body>
 </html>
