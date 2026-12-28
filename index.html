@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <title>和弦按鍵板</title>
 <meta name="claude:search" content="和弦按鍵板：按畫面上的按鍵即時彈出和弦。可以自選和弦按鍵、樂器、長按效果和放手收尾，支援多鍵同時按。也可叫 chord pad、chord 機。">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#f4f1ea;--card:#fff;--ink:#22201c;--mute:#6f6a60;--line:#ddd7cb;--acc:#c2532b}
 @media (prefers-color-scheme:dark){:root{--bg:#161513;--card:#23211e;--ink:#f1ede4;--mute:#a29c90;--line:#3a3731;--acc:#e8774b}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 main{max-width:900px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
 button,select,input{font:inherit;color:inherit}
 button,select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
@@ -342,6 +342,11 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>lift('k'+e.code));
 addEventListener('blur',liftAll);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)liftAll()});
+/* stop iOS zooming when the pads are tapped quickly or with several fingers */
+for(const ev of ['touchstart','touchend'])$('pads').addEventListener(ev,e=>{if(!editing&&e.cancelable)e.preventDefault()},{passive:false});
+$('pads').addEventListener('dblclick',e=>e.preventDefault());
+document.addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});
+
 /* iOS unlocks audio on touchend */
 addEventListener('touchend',()=>{if(ac&&ac.state!=='running')ac.resume()});
 
